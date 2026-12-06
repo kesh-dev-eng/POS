@@ -1,0 +1,27 @@
+{
+  "name": "hardware-pos-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev --workspace=@pos/api\" \"npm run dev --workspace=@pos/web\"",
+    "build": "npm run build --workspace=@pos/shared && npm run build --workspace=@pos/api && npm run build --workspace=@pos/web",
+    "build:exe": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe /nologo /target:winexe /out:AtlasPOS.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll apps\\desktop\\ApexPosLauncher.cs",
+    "lint": "npm run lint --workspace=@pos/shared && npm run lint --workspace=@pos/api && npm run lint --workspace=@pos/web",
+    "typecheck": "npm run typecheck --workspace=@pos/shared && npm run typecheck --workspace=@pos/api && npm run typecheck --workspace=@pos/web",
+    "test": "npm run test --workspace=@pos/shared && npm run test --workspace=@pos/api && npm run test --workspace=@pos/web",
+    "check": "npm run lint && npm run typecheck && npm run test",
+    "db:generate": "npm run db:generate --workspace=@pos/api",
+    "db:migrate": "npm run db:migrate --workspace=@pos/api",
+    "db:seed": "npm run db:seed --workspace=@pos/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,87 @@
+export const ROLE_CODES = {
+  ADMIN: 'ADMIN',
+  MANAGER: 'MANAGER',
+  CASHIER: 'CASHIER',
+} as const;
+
+export type RoleCode = (typeof ROLE_CODES)[keyof typeof ROLE_CODES];
+
+export const PERMISSIONS = {
+  POS_CHECKOUT: 'pos:checkout',
+  POS_HOLD_RECALL: 'pos:hold_recall',
+  POS_DISCOUNT_OVERRIDE: 'pos:discount_override',
+  POS_VOID_SALE: 'pos:void_sale',
+  POS_REFUND: 'pos:refund',
+  POS_PRICE_OVERRIDE: 'pos:price_override',
+
+  PRODUCTS_READ: 'products:read',
+  PRODUCTS_WRITE: 'products:write',
+  PRODUCTS_IMPORT_EXPORT: 'products:import_export',
+
+  INVENTORY_READ: 'inventory:read',
+  INVENTORY_ADJUST: 'inventory:adjust',
+  INVENTORY_TRANSFER: 'inventory:transfer',
+  INVENTORY_STOCKTAKE: 'inventory:stocktake',
+
+  CUSTOMERS_READ: 'customers:read',
+  CUSTOMERS_WRITE: 'customers:write',
+  CUSTOMERS_CREDIT_OVERRIDE: 'customers:credit_override',
+
+  SUPPLIERS_READ: 'suppliers:read',
+  SUPPLIERS_WRITE: 'suppliers:write',
+  PURCHASING_MANAGE: 'purchasing:manage',
+
+  REPORTS_VIEW: 'reports:view',
+  REPORTS_EXPORT: 'reports:export',
+
+  SETTINGS_READ: 'settings:read',
+  SETTINGS_MANAGE: 'settings:manage',
+
+  USERS_READ: 'users:read',
+  USERS_MANAGE: 'users:manage',
+
+  AUDIT_VIEW: 'audit:view',
+  BACKUPS_MANAGE: 'backups:manage',
+} as const;
+
+export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+export const ALL_PERMISSIONS: PermissionCode[] = Object.values(PERMISSIONS);
+
+export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
+  ADMIN: ALL_PERMISSIONS,
+  MANAGER: [
+    PERMISSIONS.POS_CHECKOUT,
+    PERMISSIONS.POS_HOLD_RECALL,
+    PERMISSIONS.POS_DISCOUNT_OVERRIDE,
+    PERMISSIONS.POS_VOID_SALE,
+    PERMISSIONS.POS_REFUND,
+    PERMISSIONS.POS_PRICE_OVERRIDE,
+    PERMISSIONS.PRODUCTS_READ,
+    PERMISSIONS.PRODUCTS_WRITE,
+    PERMISSIONS.PRODUCTS_IMPORT_EXPORT,
+    PERMISSIONS.INVENTORY_READ,
+    PERMISSIONS.INVENTORY_ADJUST,
+    PERMISSIONS.INVENTORY_TRANSFER,
+    PERMISSIONS.INVENTORY_STOCKTAKE,
+    PERMISSIONS.CUSTOMERS_READ,
+    PERMISSIONS.CUSTOMERS_WRITE,
+    PERMISSIONS.CUSTOMERS_CREDIT_OVERRIDE,
+    PERMISSIONS.SUPPLIERS_READ,
+    PERMISSIONS.SUPPLIERS_WRITE,
+    PERMISSIONS.PURCHASING_MANAGE,
+    PERMISSIONS.REPORTS_VIEW,
+    PERMISSIONS.REPORTS_EXPORT,
+    PERMISSIONS.SETTINGS_READ,
+    PERMISSIONS.USERS_READ,
+    PERMISSIONS.AUDIT_VIEW,
+  ],
+  CASHIER: [
+    PERMISSIONS.POS_CHECKOUT,
+    PERMISSIONS.POS_HOLD_RECALL,
+    PERMISSIONS.PRODUCTS_READ,
+    PERMISSIONS.INVENTORY_READ,
+    PERMISSIONS.CUSTOMERS_READ,
+    PERMISSIONS.SETTINGS_READ,
+  ],
+};

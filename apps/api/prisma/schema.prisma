@@ -1,0 +1,1019 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// CORE / MULTI-BRANCH SYNC METADATA
+// Every domain table includes:
+// - id (UUID)
+// - branchId (UUID) for future multi-branch sync
+// - createdAt, updatedAt (UTC)
+// - deletedAt (soft delete)
+// ============================================================================
+
+enum TrackingMode {
+  NONE
+  SERIAL
+  BATCH
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+enum RoundingMode {
+  NONE
+  NEAREST_5
+  NEAREST_10
+}
+
+enum StockMovementType {
+  SALE
+  RETURN
+  PURCHASE_RECEIPT
+  ADJUSTMENT
+  TRANSFER_OUT
+  TRANSFER_IN
+  STOCKTAKE_VARIANCE
+  BUNDLE_COMPONENT
+}
+
+enum SaleStatus {
+  HELD
+  COMPLETED
+  VOIDED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  CHEQUE
+  STORE_CREDIT
+  CUSTOMER_ACCOUNT
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  CONVERTED
+  EXPIRED
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  PENDING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SENT
+  PARTIALLY_RECEIVED
+  CLOSED
+  CANCELLED
+}
+
+enum StocktakeStatus {
+  DRAFT
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Branch {
+  id        String    @id @default(uuid()) @db.VarChar(36)
+  code      String    @unique
+  name      String
+  isDefault Boolean   @default(false) @map("is_default")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@map("branches")
+}
+
+// ============================================================================
+// AUTH, ROLES, PERMISSIONS, SHIFTS
+// ============================================================================
+
+model Role {
+  id          String           @id @default(uuid()) @db.VarChar(36)
+  branchId    String           @map("branch_id") @db.VarChar(36)
+  code        String           @unique
+  name        String
+  description String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  deletedAt   DateTime?        @map("deleted_at")
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.VarChar(36)
+  branchId    String           @map("branch_id") @db.VarChar(36)
+  code        String           @unique
+  name        String
+  module      String
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  deletedAt   DateTime?        @map("deleted_at")
+  roles       RolePermission[]
+  users       UserPermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String     @id @default(uuid()) @db.VarChar(36)
+  branchId     String     @map("branch_id") @db.VarChar(36)
+  roleId       String     @map("role_id") @db.VarChar(36)
+  permissionId String     @map("permission_id") @db.VarChar(36)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  deletedAt    DateTime?  @map("deleted_at")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.VarChar(36)
+  branchId     String    @map("branch_id") @db.VarChar(36)
+  username     String    @unique
+  email        String?   @unique
+  fullName     String    @map("full_name")
+  passwordHash String    @map("password_hash")
+  pinHash      String?   @map("pin_hash")
+  roleId               String    @map("role_id") @db.VarChar(36)
+  useCustomPermissions Boolean   @default(false) @map("use_custom_permissions")
+  isActive             Boolean   @default(true) @map("is_active")
+  lastLoginAt          DateTime? @map("last_login_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+  deletedAt            DateTime? @map("deleted_at")
+
+  role            Role             @relation(fields: [roleId], references: [id])
+  userPermissions UserPermission[]
+  shifts          Shift[]
+  refreshTokens   RefreshToken[]
+  auditLogs       AuditLog[]
+
+  @@index([branchId, isActive])
+  @@map("users")
+}
+
+model UserPermission {
+  id           String    @id @default(uuid()) @db.VarChar(36)
+  branchId     String    @map("branch_id") @db.VarChar(36)
+  userId       String    @map("user_id") @db.VarChar(36)
+  permissionId String    @map("permission_id") @db.VarChar(36)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, permissionId])
+  @@map("user_permissions")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.VarChar(36)
+  branchId  String    @map("branch_id") @db.VarChar(36)
+  userId    String    @map("user_id") @db.VarChar(36)
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Shift {
+  id                   String    @id @default(uuid()) @db.VarChar(36)
+  branchId             String    @map("branch_id") @db.VarChar(36)
+  userId               String    @map("user_id") @db.VarChar(36)
+  terminalName         String    @default("MAIN-1") @map("terminal_name")
+  openedAt             DateTime  @default(now()) @map("opened_at")
+  closedAt             DateTime? @map("closed_at")
+  openingFloatMinor    Int       @default(0) @map("opening_float_minor")
+  expectedCashMinor    Int       @default(0) @map("expected_cash_minor")
+  countedCashMinor     Int?      @map("counted_cash_minor")
+  varianceMinor        Int?      @map("variance_minor")
+  notes                String?
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+  deletedAt            DateTime? @map("deleted_at")
+
+  user          User           @relation(fields: [userId], references: [id])
+  cashMovements CashMovement[]
+  sales         Sale[]
+
+  @@index([userId, closedAt])
+  @@map("shifts")
+}
+
+model CashMovement {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  branchId    String    @map("branch_id") @db.VarChar(36)
+  shiftId     String    @map("shift_id") @db.VarChar(36)
+  type        String // CASH_IN | CASH_OUT
+  amountMinor Int       @map("amount_minor")
+  reason      String
+  createdById String    @map("created_by_id") @db.VarChar(36)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  shift Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@map("cash_movements")
+}
+
+// ============================================================================
+// PRODUCTS, UNITS, VARIANTS, PRICING, BUNDLES
+// ============================================================================
+
+model Category {
+  id        String     @id @default(uuid()) @db.VarChar(36)
+  branchId  String     @map("branch_id") @db.VarChar(36)
+  name      String
+  parentId  String?    @map("parent_id") @db.VarChar(36)
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+  deletedAt DateTime?  @map("deleted_at")
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@index([branchId, name])
+  @@map("categories")
+}
+
+model Brand {
+  id        String    @id @default(uuid()) @db.VarChar(36)
+  branchId  String    @map("branch_id") @db.VarChar(36)
+  name      String
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  products Product[]
+
+  @@index([branchId, name])
+  @@map("brands")
+}
+
+model Unit {
+  id               String        @id @default(uuid()) @db.VarChar(36)
+  branchId         String        @map("branch_id") @db.VarChar(36)
+  code             String        @unique
+  name             String
+  allowFractional  Boolean       @default(false) @map("allow_fractional")
+  decimalPrecision Int           @default(0) @map("decimal_precision")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  deletedAt        DateTime?     @map("deleted_at")
+
+  baseProducts Product[]     @relation("BaseUnit")
+  productUnits ProductUnit[]
+
+  @@map("units")
+}
+
+model Product {
+  id             String       @id @default(uuid()) @db.VarChar(36)
+  branchId       String       @map("branch_id") @db.VarChar(36)
+  sku            String       @unique
+  name           String
+  description    String?
+  imageUrl       String?      @map("image_url")
+  categoryId     String?      @map("category_id") @db.VarChar(36)
+  brandId        String?      @map("brand_id") @db.VarChar(36)
+  baseUnitId     String       @map("base_unit_id") @db.VarChar(36)
+  taxRatePercent Decimal      @default(0) @map("tax_rate_percent") @db.Decimal(5, 2)
+  costMinor      Int          @default(0) @map("cost_minor")
+  retailPriceMinor Int        @default(0) @map("retail_price_minor")
+  reorderLevel   Decimal      @default(0) @map("reorder_level") @db.Decimal(14, 4)
+  trackingMode   TrackingMode @default(NONE) @map("tracking_mode")
+  isBundle       Boolean      @default(false) @map("is_bundle")
+  isActive       Boolean      @default(true) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+
+  category       Category?        @relation(fields: [categoryId], references: [id])
+  brand          Brand?           @relation(fields: [brandId], references: [id])
+  baseUnit       Unit             @relation("BaseUnit", fields: [baseUnitId], references: [id])
+  barcodes       ProductBarcode[]
+  variants       ProductVariant[]
+  productUnits   ProductUnit[]
+  prices         ProductPrice[]
+  stockLevels    StockLevel[]
+  stockMovements StockMovement[]
+  bundle         Bundle?
+
+  @@index([branchId, isActive, name])
+  @@index([sku])
+  @@map("products")
+}
+
+model ProductBarcode {
+  id        String    @id @default(uuid()) @db.VarChar(36)
+  branchId  String    @map("branch_id") @db.VarChar(36)
+  productId String    @map("product_id") @db.VarChar(36)
+  barcode   String    @unique
+  isPrimary Boolean   @default(false) @map("is_primary")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([barcode])
+  @@map("product_barcodes")
+}
+
+model ProductVariant {
+  id              String    @id @default(uuid()) @db.VarChar(36)
+  branchId        String    @map("branch_id") @db.VarChar(36)
+  productId       String    @map("product_id") @db.VarChar(36)
+  sku             String    @unique
+  name            String
+  attributes      Json      @default("{}")
+  priceDeltaMinor Int       @default(0) @map("price_delta_minor")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("product_variants")
+}
+
+model ProductUnit {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  branchId         String    @map("branch_id") @db.VarChar(36)
+  productId        String    @map("product_id") @db.VarChar(36)
+  unitId           String    @map("unit_id") @db.VarChar(36)
+  conversionFactor Decimal   @map("conversion_factor") @db.Decimal(14, 4)
+  isSaleUnit       Boolean   @default(true) @map("is_sale_unit")
+  isPurchaseUnit   Boolean   @default(false) @map("is_purchase_unit")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  unit    Unit    @relation(fields: [unitId], references: [id])
+
+  @@unique([productId, unitId])
+  @@map("product_units")
+}
+
+model PriceTier {
+  id        String    @id @default(uuid()) @db.VarChar(36)
+  branchId  String    @map("branch_id") @db.VarChar(36)
+  code      String    @unique
+  name      String
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  prices         ProductPrice[]
+  customerGroups CustomerGroup[]
+
+  @@map("price_tiers")
+}
+
+model ProductPrice {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  branchId    String    @map("branch_id") @db.VarChar(36)
+  productId   String    @map("product_id") @db.VarChar(36)
+  priceTierId String    @map("price_tier_id") @db.VarChar(36)
+  priceMinor  Int       @map("price_minor")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  priceTier PriceTier @relation(fields: [priceTierId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, priceTierId])
+  @@map("product_prices")
+}
+
+model Promotion {
+  id            String       @id @default(uuid()) @db.VarChar(36)
+  branchId      String       @map("branch_id") @db.VarChar(36)
+  name          String
+  discountType  DiscountType @map("discount_type")
+  discountValue Int          @map("discount_value")
+  startsAt      DateTime     @map("starts_at")
+  endsAt        DateTime     @map("ends_at")
+  isActive      Boolean      @default(true) @map("is_active")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+  deletedAt     DateTime?    @map("deleted_at")
+
+  @@map("promotions")
+}
+
+model Bundle {
+  id        String       @id @default(uuid()) @db.VarChar(36)
+  branchId  String       @map("branch_id") @db.VarChar(36)
+  productId String       @unique @map("product_id") @db.VarChar(36)
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+  deletedAt DateTime?    @map("deleted_at")
+
+  product Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  items   BundleItem[]
+
+  @@map("bundles")
+}
+
+model BundleItem {
+  id                 String    @id @default(uuid()) @db.VarChar(36)
+  branchId           String    @map("branch_id") @db.VarChar(36)
+  bundleId           String    @map("bundle_id") @db.VarChar(36)
+  componentProductId String    @map("component_product_id") @db.VarChar(36)
+  quantity           Decimal   @db.Decimal(14, 4)
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  deletedAt          DateTime? @map("deleted_at")
+
+  bundle Bundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+
+  @@map("bundle_items")
+}
+
+// ============================================================================
+// INVENTORY: LOCATIONS, LEDGER MOVEMENTS, LEVELS, BATCHES, SERIALS, STOCKTAKES
+// ============================================================================
+
+model Location {
+  id        String    @id @default(uuid()) @db.VarChar(36)
+  branchId  String    @map("branch_id") @db.VarChar(36)
+  code      String    @unique
+  name      String
+  isDefault Boolean   @default(false) @map("is_default")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  stockLevels    StockLevel[]
+  stockMovements StockMovement[]
+
+  @@map("locations")
+}
+
+model StockLevel {
+  id         String    @id @default(uuid()) @db.VarChar(36)
+  branchId   String    @map("branch_id") @db.VarChar(36)
+  productId  String    @map("product_id") @db.VarChar(36)
+  locationId String    @map("location_id") @db.VarChar(36)
+  quantity   Decimal   @default(0) @db.Decimal(14, 4)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, locationId])
+  @@map("stock_levels")
+}
+
+model StockMovement {
+  id            String            @id @default(uuid()) @db.VarChar(36)
+  branchId      String            @map("branch_id") @db.VarChar(36)
+  productId     String            @map("product_id") @db.VarChar(36)
+  locationId    String            @map("location_id") @db.VarChar(36)
+  type          StockMovementType
+  quantityDelta Decimal           @map("quantity_delta") @db.Decimal(14, 4)
+  unitCostMinor Int               @default(0) @map("unit_cost_minor")
+  referenceType String?           @map("reference_type")
+  referenceId   String?           @map("reference_id") @db.VarChar(36)
+  reason        String?
+  createdById   String            @map("created_by_id") @db.VarChar(36)
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+  deletedAt     DateTime?         @map("deleted_at")
+
+  product  Product  @relation(fields: [productId], references: [id])
+  location Location @relation(fields: [locationId], references: [id])
+
+  @@index([productId, locationId, createdAt])
+  @@map("stock_movements")
+}
+
+model Batch {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  branchId    String    @map("branch_id") @db.VarChar(36)
+  productId   String    @map("product_id") @db.VarChar(36)
+  locationId  String    @map("location_id") @db.VarChar(36)
+  batchNumber String    @map("batch_number")
+  expiresAt   DateTime? @map("expires_at")
+  quantity    Decimal   @default(0) @db.Decimal(14, 4)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  @@unique([productId, locationId, batchNumber])
+  @@map("batches")
+}
+
+model SerialNumber {
+  id         String    @id @default(uuid()) @db.VarChar(36)
+  branchId   String    @map("branch_id") @db.VarChar(36)
+  productId  String    @map("product_id") @db.VarChar(36)
+  locationId String    @map("location_id") @db.VarChar(36)
+  serialNo   String    @unique @map("serial_no")
+  status     String    @default("IN_STOCK") // IN_STOCK | SOLD | RETURNED | DEFECTIVE
+  warrantyMonths Int?  @map("warranty_months")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+
+  @@map("serial_numbers")
+}
+
+model Stocktake {
+  id          String          @id @default(uuid()) @db.VarChar(36)
+  branchId    String          @map("branch_id") @db.VarChar(36)
+  number      String          @unique
+  locationId  String          @map("location_id") @db.VarChar(36)
+  status      StocktakeStatus @default(DRAFT)
+  notes       String?
+  createdById String          @map("created_by_id") @db.VarChar(36)
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  deletedAt   DateTime?       @map("deleted_at")
+
+  lines StocktakeLine[]
+
+  @@map("stocktakes")
+}
+
+model StocktakeLine {
+  id            String    @id @default(uuid()) @db.VarChar(36)
+  branchId      String    @map("branch_id") @db.VarChar(36)
+  stocktakeId   String    @map("stocktake_id") @db.VarChar(36)
+  productId     String    @map("product_id") @db.VarChar(36)
+  expectedQty   Decimal   @map("expected_qty") @db.Decimal(14, 4)
+  countedQty    Decimal?  @map("counted_qty") @db.Decimal(14, 4)
+  varianceQty   Decimal?  @map("variance_qty") @db.Decimal(14, 4)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  stocktake Stocktake @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
+
+  @@map("stocktake_lines")
+}
+
+// ============================================================================
+// CUSTOMERS, CREDIT LEDGER, LOYALTY, SALES, PAYMENTS, REFUNDS, QUOTES, DELIVERIES
+// ============================================================================
+
+model CustomerGroup {
+  id          String     @id @default(uuid()) @db.VarChar(36)
+  branchId    String     @map("branch_id") @db.VarChar(36)
+  name        String
+  priceTierId String?    @map("price_tier_id") @db.VarChar(36)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  deletedAt   DateTime?  @map("deleted_at")
+
+  priceTier PriceTier? @relation(fields: [priceTierId], references: [id])
+  customers Customer[]
+
+  @@map("customer_groups")
+}
+
+model Customer {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  branchId         String    @map("branch_id") @db.VarChar(36)
+  code             String    @unique
+  name             String
+  phone            String?
+  email            String?
+  address          String?
+  taxNumber        String?   @map("tax_number")
+  customerGroupId  String?   @map("customer_group_id") @db.VarChar(36)
+  creditLimitMinor Int       @default(0) @map("credit_limit_minor")
+  balanceMinor     Int       @default(0) @map("balance_minor")
+  loyaltyPoints    Int       @default(0) @map("loyalty_points")
+  paymentTermsDays Int       @default(0) @map("payment_terms_days")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  customerGroup       CustomerGroup?       @relation(fields: [customerGroupId], references: [id])
+  ledgerEntries       CustomerLedger[]
+  loyaltyTransactions LoyaltyTransaction[]
+  sales               Sale[]
+
+  @@index([branchId, name])
+  @@map("customers")
+}
+
+model CustomerLedger {
+  id            String    @id @default(uuid()) @db.VarChar(36)
+  branchId      String    @map("branch_id") @db.VarChar(36)
+  customerId    String    @map("customer_id") @db.VarChar(36)
+  entryType     String    @map("entry_type") // INVOICE | PAYMENT | CREDIT_NOTE
+  amountMinor   Int       @map("amount_minor")
+  balanceMinor  Int       @map("balance_minor")
+  referenceType String?   @map("reference_type")
+  referenceId   String?   @map("reference_id") @db.VarChar(36)
+  notes         String?
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_ledger")
+}
+
+model LoyaltyTransaction {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  branchId    String    @map("branch_id") @db.VarChar(36)
+  customerId  String    @map("customer_id") @db.VarChar(36)
+  pointsDelta Int       @map("points_delta")
+  reason      String
+  saleId      String?   @map("sale_id") @db.VarChar(36)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("loyalty_transactions")
+}
+
+model Sale {
+  id             String     @id @default(uuid()) @db.VarChar(36)
+  branchId       String     @map("branch_id") @db.VarChar(36)
+  idempotencyKey String     @unique @map("idempotency_key")
+  invoiceNumber  String?    @unique @map("invoice_number")
+  shiftId        String?    @map("shift_id") @db.VarChar(36)
+  customerId     String?    @map("customer_id") @db.VarChar(36)
+  cashierId      String     @map("cashier_id") @db.VarChar(36)
+  status         SaleStatus @default(COMPLETED)
+  subtotalMinor  Int        @default(0) @map("subtotal_minor")
+  discountMinor  Int        @default(0) @map("discount_minor")
+  taxMinor       Int        @default(0) @map("tax_minor")
+  totalMinor     Int        @default(0) @map("total_minor")
+  paidMinor      Int        @default(0) @map("paid_minor")
+  notes          String?
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  deletedAt      DateTime?  @map("deleted_at")
+
+  shift    Shift?     @relation(fields: [shiftId], references: [id])
+  customer Customer?  @relation(fields: [customerId], references: [id])
+  items    SaleItem[]
+  payments Payment[]
+  refunds  Refund[]
+
+  @@index([createdAt, status])
+  @@map("sales")
+}
+
+model SaleItem {
+  id             String    @id @default(uuid()) @db.VarChar(36)
+  branchId       String    @map("branch_id") @db.VarChar(36)
+  saleId         String    @map("sale_id") @db.VarChar(36)
+  productId      String    @map("product_id") @db.VarChar(36)
+  quantity       Decimal   @db.Decimal(14, 4)
+  unitPriceMinor Int       @map("unit_price_minor")
+  discountMinor  Int       @default(0) @map("discount_minor")
+  taxMinor       Int       @default(0) @map("tax_minor")
+  totalMinor     Int       @map("total_minor")
+  notes          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@map("sale_items")
+}
+
+model Payment {
+  id          String        @id @default(uuid()) @db.VarChar(36)
+  branchId    String        @map("branch_id") @db.VarChar(36)
+  saleId      String        @map("sale_id") @db.VarChar(36)
+  method      PaymentMethod
+  amountMinor Int           @map("amount_minor")
+  reference   String?
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+  deletedAt   DateTime?     @map("deleted_at")
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+model Refund {
+  id           String    @id @default(uuid()) @db.VarChar(36)
+  branchId     String    @map("branch_id") @db.VarChar(36)
+  saleId       String    @map("sale_id") @db.VarChar(36)
+  refundNumber String    @unique @map("refund_number")
+  amountMinor  Int       @map("amount_minor")
+  reason       String
+  approvedById String?   @map("approved_by_id") @db.VarChar(36)
+  createdById  String    @map("created_by_id") @db.VarChar(36)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  sale Sale @relation(fields: [saleId], references: [id])
+
+  @@map("refunds")
+}
+
+model Quotation {
+  id          String          @id @default(uuid()) @db.VarChar(36)
+  branchId    String          @map("branch_id") @db.VarChar(36)
+  quoteNumber String          @unique @map("quote_number")
+  customerId  String?         @map("customer_id") @db.VarChar(36)
+  status      QuotationStatus @default(DRAFT)
+  totalMinor  Int             @default(0) @map("total_minor")
+  expiresAt   DateTime?       @map("expires_at")
+  createdById String          @map("created_by_id") @db.VarChar(36)
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  deletedAt   DateTime?       @map("deleted_at")
+
+  items QuotationItem[]
+
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id             String    @id @default(uuid()) @db.VarChar(36)
+  branchId       String    @map("branch_id") @db.VarChar(36)
+  quotationId    String    @map("quotation_id") @db.VarChar(36)
+  productId      String    @map("product_id") @db.VarChar(36)
+  quantity       Decimal   @db.Decimal(14, 4)
+  unitPriceMinor Int       @map("unit_price_minor")
+  totalMinor     Int       @map("total_minor")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@map("quotation_items")
+}
+
+model Delivery {
+  id          String         @id @default(uuid()) @db.VarChar(36)
+  branchId    String         @map("branch_id") @db.VarChar(36)
+  saleId      String         @map("sale_id") @db.VarChar(36)
+  address     String
+  driverName  String?        @map("driver_name")
+  vehicleNo   String?        @map("vehicle_no")
+  status      DeliveryStatus @default(PENDING)
+  deliveredAt DateTime?      @map("delivered_at")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  deletedAt   DateTime?      @map("deleted_at")
+
+  @@map("deliveries")
+}
+
+// ============================================================================
+// SUPPLIERS & PURCHASING
+// ============================================================================
+
+model Supplier {
+  id           String    @id @default(uuid()) @db.VarChar(36)
+  branchId     String    @map("branch_id") @db.VarChar(36)
+  code         String    @unique
+  name         String
+  phone        String?
+  email        String?
+  address      String?
+  taxNumber    String?   @map("tax_number")
+  balanceMinor Int       @default(0) @map("balance_minor")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  ledgerEntries  SupplierLedger[]
+  purchaseOrders PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+model SupplierLedger {
+  id            String    @id @default(uuid()) @db.VarChar(36)
+  branchId      String    @map("branch_id") @db.VarChar(36)
+  supplierId    String    @map("supplier_id") @db.VarChar(36)
+  entryType     String    @map("entry_type") // BILL | PAYMENT | CREDIT_NOTE
+  amountMinor   Int       @map("amount_minor")
+  balanceMinor  Int       @map("balance_minor")
+  referenceType String?   @map("reference_type")
+  referenceId   String?   @map("reference_id") @db.VarChar(36)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@map("supplier_ledger")
+}
+
+model PurchaseOrder {
+  id          String              @id @default(uuid()) @db.VarChar(36)
+  branchId    String              @map("branch_id") @db.VarChar(36)
+  poNumber    String              @unique @map("po_number")
+  supplierId  String              @map("supplier_id") @db.VarChar(36)
+  status      PurchaseOrderStatus @default(DRAFT)
+  totalMinor  Int                 @default(0) @map("total_minor")
+  createdById String              @map("created_by_id") @db.VarChar(36)
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+  deletedAt   DateTime?           @map("deleted_at")
+
+  supplier Supplier            @relation(fields: [supplierId], references: [id])
+  items    PurchaseOrderItem[]
+  grns     Grn[]
+
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id              String    @id @default(uuid()) @db.VarChar(36)
+  branchId        String    @map("branch_id") @db.VarChar(36)
+  purchaseOrderId String    @map("purchase_order_id") @db.VarChar(36)
+  productId       String    @map("product_id") @db.VarChar(36)
+  orderedQty      Decimal   @map("ordered_qty") @db.Decimal(14, 4)
+  receivedQty     Decimal   @default(0) @map("received_qty") @db.Decimal(14, 4)
+  unitCostMinor   Int       @map("unit_cost_minor")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@map("purchase_order_items")
+}
+
+model Grn {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  branchId         String    @map("branch_id") @db.VarChar(36)
+  grnNumber        String    @unique @map("grn_number")
+  purchaseOrderId  String?   @map("purchase_order_id") @db.VarChar(36)
+  supplierId       String    @map("supplier_id") @db.VarChar(36)
+  locationId       String    @map("location_id") @db.VarChar(36)
+  landedCostMinor  Int       @default(0) @map("landed_cost_minor")
+  supplierInvoice  String?   @map("supplier_invoice")
+  createdById      String    @map("created_by_id") @db.VarChar(36)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  items         GrnItem[]
+
+  @@map("grn")
+}
+
+model GrnItem {
+  id            String    @id @default(uuid()) @db.VarChar(36)
+  branchId      String    @map("branch_id") @db.VarChar(36)
+  grnId         String    @map("grn_id") @db.VarChar(36)
+  productId     String    @map("product_id") @db.VarChar(36)
+  receivedQty   Decimal   @map("received_qty") @db.Decimal(14, 4)
+  unitCostMinor Int       @map("unit_cost_minor")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  grn Grn @relation(fields: [grnId], references: [id], onDelete: Cascade)
+
+  @@map("grn_items")
+}
+
+model PurchaseReturn {
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  branchId    String    @map("branch_id") @db.VarChar(36)
+  returnNo    String    @unique @map("return_no")
+  supplierId  String    @map("supplier_id") @db.VarChar(36)
+  totalMinor  Int       @default(0) @map("total_minor")
+  reason      String
+  createdById String    @map("created_by_id") @db.VarChar(36)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  @@map("purchase_returns")
+}
+
+// ============================================================================
+// ADMINISTRATION: SETTINGS, NUMBER SEQUENCES, AUDIT LOGS, BACKUPS
+// ============================================================================
+
+model Setting {
+  id                        String       @id @default(uuid()) @db.VarChar(36)
+  branchId                  String       @unique @map("branch_id") @db.VarChar(36)
+  storeName                 String       @map("store_name")
+  storeAddress              String       @default("") @map("store_address")
+  storePhone                String       @default("") @map("store_phone")
+  storeTaxNumber            String       @default("") @map("store_tax_number")
+  currency                  String       @default("LKR")
+  currencyDecimals          Int          @default(2) @map("currency_decimals")
+  timezone                  String       @default("UTC")
+  taxInclusive              Boolean      @default(false) @map("tax_inclusive")
+  defaultTaxRatePercent     Decimal      @default(0) @map("default_tax_rate_percent") @db.Decimal(5, 2)
+  cashierMaxDiscountPercent Decimal      @default(5) @map("cashier_max_discount_percent") @db.Decimal(5, 2)
+  receiptHeader             String       @default("") @map("receipt_header")
+  receiptFooter             String       @default("Thank you for your business!") @map("receipt_footer")
+  roundingMode              RoundingMode @default(NONE) @map("rounding_mode")
+  createdAt                 DateTime     @default(now()) @map("created_at")
+  updatedAt                 DateTime     @updatedAt @map("updated_at")
+  deletedAt                 DateTime?    @map("deleted_at")
+
+  @@map("settings")
+}
+
+model NumberSequence {
+  id         String    @id @default(uuid()) @db.VarChar(36)
+  branchId   String    @map("branch_id") @db.VarChar(36)
+  key        String
+  prefix     String
+  nextValue  Int       @default(1) @map("next_value")
+  padLength  Int       @default(6) @map("pad_length")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+
+  @@unique([branchId, key])
+  @@map("number_sequences")
+}
+
+model AuditLog {
+  id         String    @id @default(uuid()) @db.VarChar(36)
+  branchId   String    @map("branch_id") @db.VarChar(36)
+  userId     String?   @map("user_id") @db.VarChar(36)
+  action     String
+  entityType String    @map("entity_type")
+  entityId   String?   @map("entity_id")
+  before     Json?
+  after      Json?
+  ipAddress  String?   @map("ip_address")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([branchId, createdAt])
+  @@index([action, entityType])
+  @@map("audit_logs")
+}
+
+model Backup {
+  id         String    @id @default(uuid()) @db.VarChar(36)
+  branchId   String    @map("branch_id") @db.VarChar(36)
+  fileName   String    @map("file_name")
+  filePath   String    @map("file_path")
+  sizeBytes  BigInt    @default(0) @map("size_bytes")
+  status     String    @default("SUCCESS") // SUCCESS | FAILED
+  error      String?
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+
+  @@map("backups")
+}
